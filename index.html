@@ -1,0 +1,537 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#15181b">
+<title>Dead Level</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=JetBrains+Mono:wght@500;700&display=swap">
+<style>
+/* Layout: one-screen instrument — HUD strip, the round vial filling the middle, readout + controls below. */
+:root{
+  --bg:#15181b;        /* graphite body of the tool */
+  --panel:#1f2428;     /* machined panel */
+  --line:#343b41;
+  --fg:#e7e9e4;
+  --muted:#8d969c;
+  --amber:#f2c94c;     /* spirit fluid */
+  --red:#e0554a;       /* machinist red: target + warnings */
+  --ok:#7fd18b;
+  --display:"Barlow Condensed","Arial Narrow",system-ui,sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,Menlo,monospace;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{
+  background:var(--bg);color:var(--fg);font-family:var(--display);
+  overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;
+  -webkit-tap-highlight-color:transparent;overscroll-behavior:none;
+}
+[hidden]{display:none!important}
+#app{
+  height:100%;display:flex;flex-direction:column;
+  padding-top:max(10px,env(safe-area-inset-top,0px));
+  padding-bottom:max(12px,env(safe-area-inset-bottom,0px));
+  padding-left:max(16px,env(safe-area-inset-left,0px));
+  padding-right:max(16px,env(safe-area-inset-right,0px));
+}
+.hud{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.stat{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:6px 10px;display:flex;flex-direction:column}
+.lbl{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.val{font-family:var(--mono);font-size:22px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.15}
+.val.warn{color:var(--red)}
+.toolHead{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.toolHead .state{font-family:var(--mono);font-weight:700;font-size:18px;letter-spacing:.08em}
+.toolHead .state.ok{color:var(--ok)}
+#stage{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;position:relative}
+canvas{display:block;max-width:100%}
+.bar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.readout{font-family:var(--mono);font-size:14px;color:var(--muted);font-variant-numeric:tabular-nums}
+.readout b{color:var(--fg);font-weight:700}
+.btns{display:flex;gap:8px}
+button{
+  font-family:var(--display);font-size:16px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;
+  color:var(--fg);background:var(--panel);border:1px solid var(--line);border-radius:6px;
+  padding:9px 14px;cursor:pointer;
+}
+button:active{transform:translateY(1px)}
+button:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+button.primary{background:var(--amber);color:#1b1607;border-color:var(--amber)}
+.overlay{
+  position:fixed;inset:0;display:flex;align-items:center;justify-content:center;
+  background:rgba(12,14,16,.82);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);
+  padding:24px max(16px,env(safe-area-inset-right,0px)) 24px max(16px,env(safe-area-inset-left,0px));z-index:5;
+}
+.card{width:100%;max-width:360px;display:flex;flex-direction:column;gap:14px;text-align:left}
+.card h1{font-size:54px;line-height:.9;margin:0;font-weight:700;letter-spacing:-.01em;text-transform:uppercase}
+.card h1 span{color:var(--amber)}
+.card h2{font-size:34px;margin:0;font-weight:700;text-transform:uppercase}
+.card p{margin:0;font-family:system-ui,sans-serif;font-size:15px;line-height:1.5;color:#c4c9c4}
+.card .note{font-size:13px;color:var(--muted)}
+.card .note.err{color:var(--red)}
+.card .big{font-family:var(--mono);font-size:56px;font-weight:700;color:var(--amber);line-height:1}
+.card .row{display:flex;gap:8px;flex-wrap:wrap}
+.card .row button{flex:1}
+.spec{font-family:var(--mono);font-size:12px;color:var(--muted);letter-spacing:.04em;border-top:1px solid var(--line);padding-top:10px}
+@media (prefers-reduced-motion:reduce){button:active{transform:none}}
+</style>
+</head>
+<body>
+<div id="app">
+  <header class="hud">
+    <div class="stat" data-game><span class="lbl">Score</span><span class="val" id="score">0</span></div>
+    <div class="stat" data-game><span class="lbl">Level</span><span class="val" id="level">1</span></div>
+    <div class="stat" data-game><span class="lbl">Time</span><span class="val" id="time">45.0</span></div>
+    <div class="toolHead" id="toolHead" hidden>
+      <button id="backBtn">Back</button>
+      <span class="state" id="toolState">—</span>
+    </div>
+  </header>
+  <main id="stage"><canvas id="vial" aria-label="Bubble level"></canvas></main>
+  <footer class="bar">
+    <div class="readout" id="readout">X <b>+0.0°</b> &nbsp;Y <b>+0.0°</b></div>
+    <div class="btns">
+      <button id="calBtn" title="Treat the current angle as level">Zero</button>
+      <button id="pauseBtn">Pause</button>
+    </div>
+  </footer>
+</div>
+
+<div class="overlay" id="menu">
+  <div class="card">
+    <h1>Dead<br><span>Level</span></h1>
+    <p>Tilt your phone to steer the bubble into the red ring. Hold it there until the ring fills. Every ring adds time. Rings shrink and start to drift as you level up.</p>
+    <div class="row">
+      <button class="primary" id="playBtn">Play</button>
+      <button id="toolBtn">Level tool</button>
+    </div>
+    <p class="note">Play flat on your hand, or hold the phone at any angle and press <b>Zero</b>.</p>
+    <p class="note" id="sensorNote"></p>
+    <div class="spec" id="bestLine">Best: —</div>
+  </div>
+</div>
+
+<div class="overlay" id="over" hidden>
+  <div class="card">
+    <h2>Time's up</h2>
+    <div class="big" id="finalScore">0</div>
+    <p id="finalStats"></p>
+    <div class="spec" id="finalBest"></div>
+    <div class="row">
+      <button class="primary" id="againBtn">Play again</button>
+      <button id="menuBtn">Menu</button>
+    </div>
+  </div>
+</div>
+
+<div class="overlay" id="paused" hidden>
+  <div class="card">
+    <h2>Paused</h2>
+    <div class="row">
+      <button class="primary" id="resumeBtn">Resume</button>
+      <button id="quitBtn">Quit</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const cvs = $('vial'), ctx = cvs.getContext('2d'), stage = $('stage');
+
+  // ---------- constants ----------
+  const BR = 0.13;           // bubble radius, in units of the vial's inner radius
+  const LIM = 1 - BR;        // max distance of the bubble centre from the middle
+  const K = 30;              // restoring spring of the curved vial glass
+  const DAMP = 6.5;          // fluid drag
+  const START_TIME = 45;
+
+  // ---------- state ----------
+  let mode = 'menu';         // menu | play | paused | over | tool
+  let px = 0, py = 0, vx = 0, vy = 0;   // bubble
+  let lowX = 0, lowY = 0;               // filtered "which way is down" vector (screen coords, sine of tilt)
+  let sensX = 0, sensY = 0, hasSensor = false, sensorAsked = false;
+  let offX = 0, offY = 0;               // zero calibration
+  let virtX = 0, virtY = 0;             // pointer / keyboard fallback
+  let score = 0, level = 1, rings = 0, timeLeft = START_TIME;
+  let target = null, hold = 0, wasInside = false, ringStart = 0, clock = 0;
+  let best = 0, wakeLock = null, audio = null;
+
+  try { best = +localStorage.getItem('deadlevel.best') || 0; } catch (e) {}
+  $('bestLine').textContent = best ? `Best: ${best}` : 'Best: —';
+  if (!window.isSecureContext) {
+    $('sensorNote').textContent = 'This page is not on HTTPS, so phones will block the tilt sensor. Drag on the vial instead, or open it from an https:// address.';
+    $('sensorNote').classList.add('err');
+  }
+
+  // ---------- level tuning ----------
+  const params = lv => ({
+    sens: mode === 'tool' ? 6 : Math.min(11, 6 + 0.5 * (lv - 1)),   // larger = more twitchy
+    tr: Math.max(BR + 0.035, 0.30 - 0.025 * (lv - 1)),               // target ring radius
+    hold: Math.min(1.5, 0.9 + 0.05 * (lv - 1)),                       // seconds to fill
+    bonus: Math.max(2, 4.5 - 0.25 * (lv - 1)),                        // seconds added per ring
+    orbit: lv >= 4 ? Math.min(0.55, 0.15 + 0.06 * (lv - 4)) : 0       // drifting rings
+  });
+
+  // ---------- sensors ----------
+  function screenAngle() {
+    const a = (screen.orientation && screen.orientation.angle) ?? window.orientation ?? 0;
+    return (a || 0) * Math.PI / 180;
+  }
+  function onOrient(e) {
+    if (e.beta == null || e.gamma == null) return;
+    hasSensor = true;
+    const b = e.beta * Math.PI / 180, g = e.gamma * Math.PI / 180;
+    // device frame: +x = right edge, +y = bottom edge. Low side vector:
+    const dx = Math.sin(g), dy = Math.sin(b);
+    const t = screenAngle();
+    sensX = dx * Math.cos(t) + dy * Math.sin(t);
+    sensY = -dx * Math.sin(t) + dy * Math.cos(t);
+  }
+  function askSensors() {
+    if (sensorAsked) return;
+    sensorAsked = true;
+    const D = window.DeviceOrientationEvent;
+    if (D && typeof D.requestPermission === 'function') {
+      // iOS: must be called directly inside the tap handler
+      D.requestPermission().then(r => {
+        if (r === 'granted') addEventListener('deviceorientation', onOrient);
+        else noteNoSensor('Motion access was declined. Drag on the vial instead, or allow Motion & Orientation in Safari settings and reload.');
+      }).catch(() => noteNoSensor('Motion access is unavailable here. Drag on the vial instead.'));
+    } else {
+      addEventListener('deviceorientation', onOrient);
+    }
+    setTimeout(() => { if (!hasSensor) noteNoSensor('No tilt sensor found. Drag on the vial or use the arrow keys.'); }, 1500);
+  }
+  function noteNoSensor(msg) {
+    const n = $('sensorNote'); n.textContent = msg; n.classList.add('err');
+  }
+
+  // pointer fallback: the bubble follows your finger / mouse
+  let pointerDown = false;
+  function pointerToVirt(e) {
+    const r = cvs.getBoundingClientRect();
+    const R = innerR(r.width);
+    const ux = (e.clientX - r.left - r.width / 2) / R, uy = (e.clientY - r.top - r.height / 2) / R;
+    const s = params(level).sens;
+    virtX = -ux / s; virtY = -uy / s;
+  }
+  cvs.addEventListener('pointerdown', e => { if (hasSensor) return; pointerDown = true; cvs.setPointerCapture(e.pointerId); pointerToVirt(e); });
+  cvs.addEventListener('pointermove', e => { if (pointerDown) pointerToVirt(e); });
+  cvs.addEventListener('pointerup', () => pointerDown = false);
+  const keys = {};
+  addEventListener('keydown', e => { keys[e.key] = true; if (e.key === ' ' && (mode === 'play' || mode === 'paused')) togglePause(); });
+  addEventListener('keyup', e => { keys[e.key] = false; });
+
+  // ---------- feedback ----------
+  function buzz(ms) { try { navigator.vibrate && navigator.vibrate(ms); } catch (e) {} }
+  function initAudio() {
+    if (audio) return;
+    try { audio = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { audio = null; }
+  }
+  function tink(freq, dur = 0.18, vol = 0.12) {
+    if (!audio) return;
+    const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime;
+    o.type = 'sine'; o.frequency.value = freq;
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g).connect(audio.destination); o.start(t); o.stop(t + dur);
+  }
+  async function keepAwake() {
+    try { wakeLock = await navigator.wakeLock?.request('screen'); } catch (e) {}
+  }
+
+  // ---------- game flow ----------
+  function show(id, on) { $(id).hidden = !on; }
+  function setMode(m) {
+    mode = m;
+    show('menu', m === 'menu'); show('over', m === 'over'); show('paused', m === 'paused');
+    const tool = m === 'tool';
+    document.querySelectorAll('[data-game]').forEach(el => el.hidden = tool);
+    $('toolHead').hidden = !tool;
+    $('pauseBtn').hidden = tool;
+  }
+  function startGame() {
+    initAudio(); askSensors(); keepAwake();
+    score = 0; level = 1; rings = 0; timeLeft = START_TIME; hold = 0; clock = 0;
+    px = py = vx = vy = 0;
+    setMode('play');
+    spawnTarget();
+    updateHud();
+  }
+  function startTool() {
+    initAudio(); askSensors(); keepAwake();
+    target = null; px = py = vx = vy = 0;
+    setMode('tool');
+  }
+  function spawnTarget() {
+    const p = params(level);
+    const maxC = 0.92 * (1 - p.tr);
+    let cx, cy, tries = 0;
+    do {
+      const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * maxC;
+      cx = Math.cos(a) * r; cy = Math.sin(a) * r; tries++;
+    } while (Math.hypot(cx - px, cy - py) < 0.55 && tries < 40);
+    target = {
+      x: cx, y: cy, r: p.tr,
+      orbitR: Math.hypot(cx, cy), ang: Math.atan2(cy, cx),
+      w: p.orbit * (Math.random() < 0.5 ? -1 : 1)
+    };
+    hold = 0; wasInside = false; ringStart = clock;
+  }
+  function capture() {
+    const p = params(level);
+    const fast = Math.max(0, 3 - (clock - ringStart));
+    const pts = 100 + 50 * (level - 1) + Math.round(fast * 30);
+    score += pts; rings++; timeLeft += p.bonus;
+    tink(880, 0.25, 0.14); setTimeout(() => tink(1320, 0.3, 0.1), 70);
+    buzz(30);
+    flash = { x: target.x, y: target.y, r: target.r, t: 0, pts };
+    if (rings % 3 === 0) level++;
+    spawnTarget();
+    updateHud();
+  }
+  function endGame() {
+    setMode('over');
+    if (score > best) { best = score; try { localStorage.setItem('deadlevel.best', best); } catch (e) {} }
+    $('finalScore').textContent = score;
+    $('finalStats').textContent = `${rings} ring${rings === 1 ? '' : 's'} · reached level ${level}`;
+    $('finalBest').textContent = `Best: ${best}`;
+    $('bestLine').textContent = `Best: ${best}`;
+    tink(330, 0.5, 0.12); buzz([40, 60, 40]);
+  }
+  function togglePause() {
+    if (mode === 'play') setMode('paused');
+    else if (mode === 'paused') setMode('play');
+  }
+  function updateHud() {
+    $('score').textContent = score;
+    $('level').textContent = level;
+    $('time').textContent = timeLeft.toFixed(1);
+    $('time').classList.toggle('warn', timeLeft < 8);
+  }
+
+  $('playBtn').onclick = startGame;
+  $('againBtn').onclick = startGame;
+  $('toolBtn').onclick = startTool;
+  $('menuBtn').onclick = () => setMode('menu');
+  $('backBtn').onclick = () => setMode('menu');
+  $('pauseBtn').onclick = togglePause;
+  $('resumeBtn').onclick = togglePause;
+  $('quitBtn').onclick = () => setMode('menu');
+  $('calBtn').onclick = () => {
+    const src = hasSensor ? [sensX, sensY] : [virtX, virtY];
+    offX = src[0]; offY = src[1]; lowX = 0; lowY = 0;
+    if (!hasSensor) { virtX = virtY = 0; offX = offY = 0; }
+    buzz(15); tink(660, 0.12, 0.08);
+  };
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && mode === 'play') setMode('paused');
+    if (!document.hidden && (mode === 'play' || mode === 'tool' || mode === 'paused')) keepAwake();
+  });
+
+  // ---------- sizing ----------
+  let size = 300, dpr = 1;
+  function innerR(s) { return s * 0.5 * 0.86; }
+  function resize() {
+    const b = stage.getBoundingClientRect();
+    size = Math.max(160, Math.floor(Math.min(b.width, b.height) - 8));
+    dpr = Math.min(3, window.devicePixelRatio || 1);
+    cvs.width = size * dpr; cvs.height = size * dpr;
+    cvs.style.width = size + 'px'; cvs.style.height = size + 'px';
+  }
+  addEventListener('resize', resize);
+  addEventListener('orientationchange', () => setTimeout(resize, 200));
+  resize();
+
+  // ---------- simulation ----------
+  let flash = null;
+  function step(dt) {
+    // keyboard nudges the virtual tilt
+    const kStep = 0.25 * dt;
+    if (keys.ArrowLeft) virtX += kStep; if (keys.ArrowRight) virtX -= kStep;
+    if (keys.ArrowUp) virtY += kStep; if (keys.ArrowDown) virtY -= kStep;
+    virtX = Math.max(-0.3, Math.min(0.3, virtX)); virtY = Math.max(-0.3, Math.min(0.3, virtY));
+
+    const rawX = (hasSensor ? sensX : virtX) - offX;
+    const rawY = (hasSensor ? sensY : virtY) - offY;
+    const f = Math.min(1, dt * 14);           // low-pass to calm sensor noise
+    lowX += (rawX - lowX) * f; lowY += (rawY - lowY) * f;
+
+    if (mode !== 'play' && mode !== 'tool' && mode !== 'menu') return;
+
+    const s = params(level).sens;
+    const G = K * s;
+    // bubble rises to the high side (opposite to "down"), the curved glass pulls it back to the middle
+    const ax = -lowX * G - px * K - vx * DAMP;
+    const ay = -lowY * G - py * K - vy * DAMP;
+    vx += ax * dt; vy += ay * dt;
+    px += vx * dt; py += vy * dt;
+    const d = Math.hypot(px, py);
+    if (d > LIM) {
+      const nx = px / d, ny = py / d;
+      px = nx * LIM; py = ny * LIM;
+      const vn = vx * nx + vy * ny;
+      if (vn > 0) { vx -= vn * nx * 1.3; vy -= vn * ny * 1.3; }
+    }
+
+    if (mode !== 'play') return;
+    clock += dt;
+    timeLeft -= dt;
+    if (timeLeft <= 0) { timeLeft = 0; updateHud(); endGame(); return; }
+
+    if (target) {
+      if (target.w) {
+        target.ang += target.w * dt;
+        target.x = Math.cos(target.ang) * target.orbitR;
+        target.y = Math.sin(target.ang) * target.orbitR;
+      }
+      const inside = Math.hypot(px - target.x, py - target.y) <= target.r - BR;
+      const p = params(level);
+      if (inside) {
+        if (!wasInside) { tink(520, 0.08, 0.05); buzz(8); }
+        hold += dt / p.hold;
+      } else {
+        hold = Math.max(0, hold - dt * 1.6);
+      }
+      wasInside = inside;
+      if (hold >= 1) capture();
+    }
+    if (flash) { flash.t += dt; if (flash.t > 0.7) flash = null; }
+    updateHud();
+  }
+
+  // ---------- rendering ----------
+  function draw() {
+    const S = size * dpr;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, S, S);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const c = size / 2, R = innerR(size), u = v => v * R;
+
+    // bezel: brushed aluminium ring
+    const bez = ctx.createLinearGradient(0, 0, size, size);
+    bez.addColorStop(0, '#d9dde0'); bez.addColorStop(0.45, '#8b9399'); bez.addColorStop(0.55, '#a9b0b5'); bez.addColorStop(1, '#4c5358');
+    ctx.beginPath(); ctx.arc(c, c, size * 0.5 - 2, 0, Math.PI * 2); ctx.fillStyle = bez; ctx.fill();
+    ctx.beginPath(); ctx.arc(c, c, R + size * 0.025, 0, Math.PI * 2); ctx.fillStyle = '#2a2f33'; ctx.fill();
+
+    // bezel tick marks every 15°
+    ctx.strokeStyle = 'rgba(20,24,27,.55)'; ctx.lineWidth = 1.5;
+    for (let i = 0; i < 24; i++) {
+      const a = i * Math.PI / 12, r1 = size * 0.5 - 6, r2 = r1 - (i % 6 === 0 ? 10 : 5);
+      ctx.beginPath(); ctx.moveTo(c + Math.cos(a) * r1, c + Math.sin(a) * r1); ctx.lineTo(c + Math.cos(a) * r2, c + Math.sin(a) * r2); ctx.stroke();
+    }
+
+    // fluid
+    ctx.save();
+    ctx.beginPath(); ctx.arc(c, c, R, 0, Math.PI * 2); ctx.clip();
+    const fl = ctx.createRadialGradient(c - R * 0.2, c - R * 0.25, R * 0.1, c, c, R);
+    fl.addColorStop(0, '#f8e48a'); fl.addColorStop(0.7, '#ecc650'); fl.addColorStop(1, '#b8902a');
+    ctx.fillStyle = fl; ctx.fillRect(0, 0, size, size);
+
+    // scale: crosshair + rings at real tilt angles
+    const sens = params(level).sens;
+    ctx.strokeStyle = 'rgba(70,48,0,.38)'; ctx.fillStyle = 'rgba(70,48,0,.6)';
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(c - R, c); ctx.lineTo(c + R, c); ctx.moveTo(c, c - R); ctx.lineTo(c, c + R); ctx.stroke();
+    ctx.font = `600 ${Math.max(10, size * 0.032)}px ${getComputedStyle(document.body).getPropertyValue('--mono')}`;
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    [0.5, 1, 2, 3, 5, 8].forEach(deg => {
+      const rr = Math.sin(deg * Math.PI / 180) * sens;
+      if (rr > LIM + 0.001) return;
+      ctx.beginPath(); ctx.arc(c, c, u(rr), 0, Math.PI * 2);
+      ctx.setLineDash(deg === 0.5 ? [3, 4] : []); ctx.stroke(); ctx.setLineDash([]);
+      if (u(rr) > 18) ctx.fillText(deg + '°', c + u(rr) * 0.7071 + 3, c - u(rr) * 0.7071 - 6);
+    });
+    // centre ring that exactly fits the bubble
+    ctx.strokeStyle = 'rgba(40,28,0,.7)'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(c, c, u(BR + 0.012), 0, Math.PI * 2); ctx.stroke();
+
+    // target
+    if (target && (mode === 'play' || mode === 'paused')) {
+      const tx = c + u(target.x), ty = c + u(target.y), tr = u(target.r);
+      ctx.fillStyle = 'rgba(200,50,40,.13)';
+      ctx.beginPath(); ctx.arc(tx, ty, tr, 0, Math.PI * 2); ctx.fill();
+      if (hold > 0) {
+        ctx.fillStyle = 'rgba(200,50,40,.35)';
+        ctx.beginPath(); ctx.moveTo(tx, ty);
+        ctx.arc(tx, ty, tr, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, hold));
+        ctx.closePath(); ctx.fill();
+      }
+      ctx.strokeStyle = '#b8322a'; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(tx, ty, tr, 0, Math.PI * 2); ctx.stroke();
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(tx - tr * 0.25, ty); ctx.lineTo(tx + tr * 0.25, ty);
+      ctx.moveTo(tx, ty - tr * 0.25); ctx.lineTo(tx, ty + tr * 0.25); ctx.stroke();
+    }
+    if (flash) {
+      const k = flash.t / 0.7;
+      ctx.strokeStyle = `rgba(184,50,42,${1 - k})`; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(c + u(flash.x), c + u(flash.y), u(flash.r) * (1 + k * 0.8), 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = `rgba(90,20,15,${1 - k})`; ctx.textAlign = 'center';
+      ctx.font = `700 ${Math.max(14, size * 0.05)}px ${getComputedStyle(document.body).getPropertyValue('--mono')}`;
+      ctx.fillText('+' + flash.pts, c + u(flash.x), c + u(flash.y) - u(flash.r) - 10 - k * 20);
+    }
+
+    // bubble, squashed along its motion
+    const bx = c + u(px), by = c + u(py), br = u(BR);
+    const sp = Math.hypot(vx, vy), st = 1 + Math.min(0.22, sp * 0.06);
+    ctx.save();
+    ctx.translate(bx, by); ctx.rotate(Math.atan2(vy, vx)); ctx.scale(st, 1 / st);
+    const bg = ctx.createRadialGradient(-br * 0.3, -br * 0.35, br * 0.1, 0, 0, br);
+    bg.addColorStop(0, 'rgba(255,255,248,.98)'); bg.addColorStop(0.65, 'rgba(255,250,225,.75)'); bg.addColorStop(1, 'rgba(150,110,20,.55)');
+    ctx.fillStyle = bg;
+    ctx.beginPath(); ctx.arc(0, 0, br, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = 'rgba(110,80,10,.55)'; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.restore();
+
+    // glass glare
+    const gl = ctx.createLinearGradient(c - R, c - R, c, c);
+    gl.addColorStop(0, 'rgba(255,255,255,.35)'); gl.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = gl;
+    ctx.beginPath(); ctx.ellipse(c - R * 0.25, c - R * 0.45, R * 0.65, R * 0.32, -0.5, 0, Math.PI * 2); ctx.fill();
+    // inner shadow at the rim
+    const sh = ctx.createRadialGradient(c, c, R * 0.82, c, c, R);
+    sh.addColorStop(0, 'rgba(0,0,0,0)'); sh.addColorStop(1, 'rgba(60,40,0,.35)');
+    ctx.fillStyle = sh; ctx.fillRect(0, 0, size, size);
+    ctx.restore();
+  }
+
+  function fmtDeg(v) {
+    const d = Math.asin(Math.max(-1, Math.min(1, v))) * 180 / Math.PI;
+    return (d >= 0 ? '+' : '−') + Math.abs(d).toFixed(1) + '°';
+  }
+  let readoutTimer = 0;
+  function updateReadout(dt) {
+    readoutTimer += dt;
+    if (readoutTimer < 0.1) return;
+    readoutTimer = 0;
+    $('readout').innerHTML = `X <b>${fmtDeg(lowX)}</b> &nbsp;Y <b>${fmtDeg(-lowY)}</b>`;
+    if (mode === 'tool') {
+      const tot = Math.asin(Math.min(1, Math.hypot(lowX, lowY))) * 180 / Math.PI;
+      const el = $('toolState');
+      el.textContent = tot < 0.3 ? 'LEVEL' : tot.toFixed(1) + '° OFF';
+      el.classList.toggle('ok', tot < 0.3);
+    }
+  }
+
+  let last = performance.now();
+  function frame(now) {
+    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    step(dt);
+    updateReadout(dt);
+    draw();
+    requestAnimationFrame(frame);
+  }
+  setMode('menu');
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
